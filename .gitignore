@@ -1,0 +1,30 @@
+# Virtual environments
+venv/
+.venv/
+
+# Python generated files
+__pycache__/
+*.pyc
+
+# Secrets and configuration
+.env
+.env.*
+!.env.example
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Cloud credentials
+credentials.json
+service-account*.json
+
+# IDE settings
+.vscode/
+
+# Logs
+*.log
