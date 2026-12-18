@@ -10,7 +10,13 @@ from database.queries import (
     get_teams,
     get_dashboard_records,
     get_source_summary,
-    get_collection_history
+    get_collection_history,
+    get_monitored_sources,
+    set_source_enabled,
+    get_team_members,
+    get_watchlist,
+    add_to_watchlist,
+    remove_from_watchlist
 )
 
 st.set_page_config(
@@ -265,6 +271,143 @@ st.dataframe(
     hide_index=True,
     width="stretch"
 )
+
+st.divider()
+
+try:
+    monitored = get_monitored_sources(user_id, team_id)
+
+    if role in ("admin", "manager"):
+        st.subheader("Team management")
+
+        with st.expander("Manage monitored sources"):
+            if monitored.empty:
+                st.info("No monitored sources configured.")
+            else:
+                for source in monitored.to_dict("records"):
+                    col_a, col_b = st.columns([3, 1])
+
+                    with col_a:
+                        provider = PROVIDER_NAMES.get(
+                            source["provider"],
+                            source["provider"]
+                        )
+
+                        status = (
+                            "Enabled" if source["enabled"]
+                            else "Disabled"
+                        )
+
+                        st.write(
+                            f"{provider} - {source['source_key']} "
+                            f"({status})"
+                        )
+
+                    with col_b:
+                        action = (
+                            "Disable" if source["enabled"]
+                            else "Enable"
+                        )
+
+                        if st.button(
+                            action,
+                            key=f"source_{source['id']}"
+                        ):
+                            set_source_enabled(
+                                user_id,
+                                team_id,
+                                source["id"],
+                                not source["enabled"]
+                            )
+
+                            st.rerun()
+
+        with st.expander("Team members"):
+            members = get_team_members(user_id, team_id)
+
+            st.dataframe(
+                members.rename(columns={
+                    "display_name": "Name",
+                    "role": "Team Role"
+                }),
+                hide_index=True,
+                width="stretch"
+            )
+
+    st.subheader("My watchlist")
+
+    watchlist = get_watchlist(user_id, team_id)
+
+    if watchlist.empty:
+        st.info("Your watchlist is empty.")
+    else:
+        st.dataframe(
+            watchlist[["provider", "source_key", "enabled"]],
+            hide_index=True,
+            width="stretch"
+        )
+
+    saved_ids = set(watchlist["id"])
+
+    available = monitored[
+        monitored["enabled"]
+        & ~monitored["id"].isin(saved_ids)
+    ]
+
+    if not available.empty:
+        labels = {
+            row["id"]: (
+                f"{PROVIDER_NAMES.get(row['provider'], row['provider'])}"
+                f" - {row['source_key']}"
+            )
+            for row in available.to_dict("records")
+        }
+
+        selected_source = st.selectbox(
+            "Add a source to your watchlist",
+            list(labels),
+            format_func=lambda value: labels[value]
+        )
+
+        if st.button("Add to watchlist"):
+            added = add_to_watchlist(
+                user_id, team_id, selected_source
+            )
+
+            if added:
+                st.rerun()
+            else:
+                st.warning(
+                    "An active team membership is required "
+                    "to save this source."
+                )
+
+    if not watchlist.empty:
+        saved_labels = {
+            row["id"]: (
+                f"{row['provider']} - {row['source_key']}"
+            )
+            for row in watchlist.to_dict("records")
+        }
+
+        selected_saved = st.selectbox(
+            "Remove a saved source",
+            list(saved_labels),
+            format_func=lambda value: saved_labels[value]
+        )
+
+        if st.button("Remove from watchlist"):
+            remove_from_watchlist(
+                user_id, team_id, selected_saved
+            )
+
+            st.rerun()
+
+except PermissionError:
+    st.error("You do not have permission for this operation.")
+
+except SQLAlchemyError:
+    st.error("Unable to complete the database operation.")
 
 st.caption(
     "External technology activity from public APIs. "

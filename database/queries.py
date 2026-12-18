@@ -2,7 +2,10 @@ import pandas as pd
 from sqlalchemy import text
 
 from database.connection import get_engine
-from auth.permissions import require_team_access
+from auth.permissions import (
+    require_team_access,
+    require_manager_access
+)
 
 
 def read_query(query, params=None):
@@ -114,3 +117,125 @@ def get_collection_history(user_id, team_id):
         ORDER BY cr.started_at DESC
         LIMIT 50
     """, {"team_id": team_id})
+
+def get_monitored_sources(user_id, team_id):
+    require_team_access(user_id, team_id)
+
+    return read_query("""
+        SELECT id, provider, source_key, enabled
+        FROM monitored_sources
+        WHERE team_id = :team_id
+        ORDER BY provider, source_key
+    """, {"team_id": team_id})
+
+
+def set_source_enabled(user_id, team_id, source_id, enabled):
+    with get_engine().begin() as connection:
+        result = connection.execute(
+            text("""
+                UPDATE monitored_sources ms
+                SET enabled = :enabled,
+                    updated_at = now()
+                WHERE ms.id = :source_id
+                  AND ms.team_id = :team_id
+                  AND EXISTS (
+                      SELECT 1
+                      FROM users u
+                      WHERE u.id = :user_id
+                        AND (
+                            u.is_application_admin
+                            OR EXISTS (
+                                SELECT 1
+                                FROM team_memberships tm
+                                WHERE tm.user_id = u.id
+                                  AND tm.team_id = ms.team_id
+                                  AND tm.role = 'manager'
+                            )
+                        )
+                  )
+            """),
+            {
+                "user_id": user_id,
+                "team_id": team_id,
+                "source_id": source_id,
+                "enabled": enabled
+            }
+        )
+
+        if result.rowcount != 1:
+            raise PermissionError("Source update denied.")
+
+
+def get_team_members(user_id, team_id):
+    require_manager_access(user_id, team_id)
+
+    return read_query("""
+        SELECT u.display_name, tm.role
+        FROM team_memberships tm
+        JOIN users u ON u.id = tm.user_id
+        WHERE tm.team_id = :team_id
+        ORDER BY u.display_name
+    """, {"team_id": team_id})
+
+
+def get_watchlist(user_id, team_id):
+    require_team_access(user_id, team_id)
+
+    return read_query("""
+        SELECT ms.id, ms.provider, ms.source_key, ms.enabled
+        FROM user_watchlists uw
+        JOIN monitored_sources ms
+            ON ms.id = uw.monitored_source_id
+        WHERE uw.user_id = :user_id
+          AND uw.team_id = :team_id
+        ORDER BY ms.provider, ms.source_key
+    """, {
+        "user_id": user_id,
+        "team_id": team_id
+    })
+
+
+def add_to_watchlist(user_id, team_id, source_id):
+    with get_engine().begin() as connection:
+        result = connection.execute(
+            text("""
+                INSERT INTO user_watchlists (
+                    user_id, monitored_source_id, team_id
+                )
+                SELECT :user_id, ms.id, ms.team_id
+                FROM monitored_sources ms
+                JOIN team_memberships tm
+                    ON tm.team_id = ms.team_id
+                WHERE ms.id = :source_id
+                  AND ms.team_id = :team_id
+                  AND tm.user_id = :user_id
+                  AND ms.enabled = true
+                ON CONFLICT DO NOTHING
+            """),
+            {
+                "user_id": user_id,
+                "team_id": team_id,
+                "source_id": source_id
+            }
+        )
+
+        return result.rowcount == 1
+
+
+def remove_from_watchlist(user_id, team_id, source_id):
+    with get_engine().begin() as connection:
+        result = connection.execute(
+            text("""
+                DELETE FROM user_watchlists
+                WHERE user_id = :user_id
+                  AND team_id = :team_id
+                  AND monitored_source_id = :source_id
+            """),
+            {
+                "user_id": user_id,
+                "team_id": team_id,
+                "source_id": source_id
+            }
+        )
+
+        return result.rowcount == 1
