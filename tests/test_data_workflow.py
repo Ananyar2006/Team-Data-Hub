@@ -27,7 +27,6 @@ pytestmark = [
     )
 ]
 
-
 @pytest.fixture
 def test_source():
     engine = get_engine()
@@ -65,6 +64,25 @@ def test_source():
             }
         ).scalar_one()
 
+        user_id = connection.execute(
+            text("""
+                INSERT INTO users (email, display_name)
+                VALUES (:email, 'Test Member')
+                RETURNING id
+            """),
+            {"email": f"test-{suffix}@example.com"}
+        ).scalar_one()
+
+        connection.execute(
+            text("""
+                INSERT INTO team_memberships (
+                    user_id, team_id, role
+                )
+                VALUES (:user, :team, 'member')
+            """),
+            {"user": user_id, "team": team_id}
+        )
+
         source_id = connection.execute(
             text("""
                 INSERT INTO monitored_sources (
@@ -79,6 +97,7 @@ def test_source():
     source = {
         "id": source_id,
         "team_id": team_id,
+        "user_id": user_id,
         "provider": "github",
         "source_key": "pytorch"
     }
@@ -104,6 +123,20 @@ def test_source():
                 )
 
             connection.execute(
+                text("""
+                    DELETE FROM team_memberships
+                    WHERE user_id = :user
+                      AND team_id = :team
+                """),
+                {"user": user_id, "team": team_id}
+            )
+
+            connection.execute(
+                text("DELETE FROM users WHERE id = :id"),
+                {"id": user_id}
+            )
+
+            connection.execute(
                 text("DELETE FROM teams WHERE id = :id"),
                 {"id": team_id}
             )
@@ -112,7 +145,6 @@ def test_source():
                 text("DELETE FROM organisations WHERE id = :id"),
                 {"id": organisation_id}
             )
-
 
 def sample_record():
     return {
@@ -162,6 +194,7 @@ def test_failed_collection_history(test_source):
     fail_collection(run_id, "Timeout")
 
     history = get_collection_history(
+        test_source["user_id"],
         test_source["team_id"]
     )
 
@@ -172,6 +205,7 @@ def test_failed_collection_history(test_source):
 
 def test_source_summary(test_source):
     summary = get_source_summary(
+        test_source["user_id"],
         test_source["team_id"]
     )
 
@@ -200,6 +234,7 @@ def test_processed_dashboard_record(test_source):
     save_processed_record(processed_id, summary)
 
     records = get_dashboard_records(
+        test_source["user_id"],
         test_source["team_id"]
     )
 
@@ -219,6 +254,7 @@ def test_pending_records_not_displayed(test_source):
     )
 
     records = get_dashboard_records(
+        test_source["user_id"],
         test_source["team_id"]
     )
 

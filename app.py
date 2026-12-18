@@ -3,6 +3,7 @@ import plotly.express as px
 import streamlit as st
 from sqlalchemy.exc import SQLAlchemyError
 from auth.authentication import require_login
+from auth.permissions import get_team_role
 
 from database.queries import (
     get_organisations,
@@ -19,6 +20,7 @@ st.set_page_config(
 )
 
 current_user = require_login()
+user_id = current_user["id"]
 
 st.sidebar.write(
     f"Signed in as: {current_user['display_name']}"
@@ -26,14 +28,9 @@ st.sidebar.write(
 
 if st.sidebar.button("Sign out"):
     st.logout()
-    
+
 st.title("Team Data Hub")
 st.caption("Engineering and AI Technology Intelligence")
-
-st.warning(
-    "Local development preview. "
-    "Authentication and role-based access are not enabled yet."
-)
 
 PROVIDER_NAMES = {
     "github": "GitHub",
@@ -116,7 +113,7 @@ def show_provider(data, provider, metrics, ranking_metric):
 
 
 try:
-    organisations = get_organisations()
+    organisations = get_organisations(user_id)
 
     if organisations.empty:
         st.info("No organisations configured.")
@@ -132,7 +129,7 @@ try:
         ].iloc[0]
     )
 
-    teams = get_teams(organisation_id)
+    teams = get_teams(user_id, organisation_id)
 
     if teams.empty:
         st.info("No teams available.")
@@ -146,12 +143,24 @@ try:
         ].iloc[0]
     )
 
+    role = get_team_role(user_id, team_id)
+
+    if role is None:
+        st.error("You do not have access to this team.")
+        st.stop()
+
+    st.sidebar.write(f"Role: {role.title()}")
+
     if st.sidebar.button("Refresh dashboard"):
         st.rerun()
 
-    records = get_dashboard_records(team_id)
-    sources = get_source_summary(team_id)
-    history = get_collection_history(team_id)
+    records = get_dashboard_records(user_id, team_id)
+    sources = get_source_summary(user_id, team_id)
+    history = get_collection_history(user_id, team_id)
+
+except PermissionError:
+    st.error("You do not have permission to access this data.")
+    st.stop()
 
 except SQLAlchemyError:
     st.error(
@@ -255,4 +264,9 @@ st.dataframe(
     history_display,
     hide_index=True,
     width="stretch"
+)
+
+st.caption(
+    "External technology activity from public APIs. "
+    "This dashboard does not measure internal employee performance."
 )

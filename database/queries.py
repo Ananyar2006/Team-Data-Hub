@@ -2,6 +2,8 @@ import pandas as pd
 from sqlalchemy import text
 
 from database.connection import get_engine
+from auth.permissions import require_team_access
+
 
 def read_query(query, params=None):
     with get_engine().connect() as connection:
@@ -12,24 +14,49 @@ def read_query(query, params=None):
         )
 
 
-def get_organisations():
+def get_organisations(user_id):
     return read_query("""
-        SELECT id, name
-        FROM organisations
-        ORDER BY name
-    """)
+        SELECT DISTINCT o.id, o.name
+        FROM organisations o
+        JOIN users u ON u.id = :user_id
+        WHERE u.is_application_admin = true
+           OR EXISTS (
+                SELECT 1
+                FROM teams t
+                JOIN team_memberships tm
+                    ON tm.team_id = t.id
+                WHERE t.organisation_id = o.id
+                  AND tm.user_id = u.id
+           )
+        ORDER BY o.name
+    """, {"user_id": user_id})
 
 
-def get_teams(organisation_id):
+def get_teams(user_id, organisation_id):
     return read_query("""
-        SELECT id, name
-        FROM teams
-        WHERE organisation_id = :organisation_id
-        ORDER BY name
-    """, {"organisation_id": organisation_id})
+        SELECT t.id, t.name
+        FROM teams t
+        JOIN users u ON u.id = :user_id
+        WHERE t.organisation_id = :organisation_id
+          AND (
+                u.is_application_admin = true
+                OR EXISTS (
+                    SELECT 1
+                    FROM team_memberships tm
+                    WHERE tm.team_id = t.id
+                      AND tm.user_id = u.id
+                )
+          )
+        ORDER BY t.name
+    """, {
+        "user_id": user_id,
+        "organisation_id": organisation_id
+    })
 
 
-def get_dashboard_records(team_id):
+def get_dashboard_records(user_id, team_id):
+    require_team_access(user_id, team_id)
+
     return read_query("""
         SELECT DISTINCT ON (
             rr.monitored_source_id,
@@ -56,7 +83,9 @@ def get_dashboard_records(team_id):
     """, {"team_id": team_id})
 
 
-def get_source_summary(team_id):
+def get_source_summary(user_id, team_id):
+    require_team_access(user_id, team_id)
+
     return read_query("""
         SELECT provider, COUNT(*) AS total
         FROM monitored_sources
@@ -67,7 +96,9 @@ def get_source_summary(team_id):
     """, {"team_id": team_id})
 
 
-def get_collection_history(team_id):
+def get_collection_history(user_id, team_id):
+    require_team_access(user_id, team_id)
+
     return read_query("""
         SELECT
             ms.provider,
