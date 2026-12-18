@@ -2,6 +2,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 from sqlalchemy.exc import SQLAlchemyError
+from auth.authentication import require_login
 
 from database.queries import (
     get_organisations,
@@ -17,6 +18,15 @@ st.set_page_config(
     layout="wide"
 )
 
+current_user = require_login()
+
+st.sidebar.write(
+    f"Signed in as: {current_user['display_name']}"
+)
+
+if st.sidebar.button("Sign out"):
+    st.logout()
+    
 st.title("Team Data Hub")
 st.caption("Engineering and AI Technology Intelligence")
 
