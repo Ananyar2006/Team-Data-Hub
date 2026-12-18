@@ -22,3 +22,17 @@ Each provider is handled independently. If one provider fails, the pipeline cont
 - The initial version collects a limited number of records per request.
 - Complete historical coverage and distributed rate-limit coordination are outside the initial scope.
 - Dashboard users will access stored data instead of triggering external API requests directly.
+
+### Day 2 – Database, Processing and Dashboard
+
+- Selected PostgreSQL because the application requires relational data, foreign key constraints and flexible JSON storage for external API responses.
+- Stored raw and processed records separately so that data can be reprocessed without requesting the APIs again.
+- Implemented database-driven collection using team-specific monitored sources.
+- Collected 35 live records from seven configured sources across GitHub, Hugging Face and Stack Exchange.
+- Successfully transformed all 38 stored records, including three seed records.
+- Used Streamlit for a simple dashboard that can be maintained by a single developer.
+- Used a separate PostgreSQL test database to protect application data during integration testing.
+- Corrected two database constraints using a SQL migration after identifying missing NULL validation.
+- Verified 116 automated tests with zero failures or skipped tests.
+
+**Current limitations:** Authentication, role-based access control, personal watchlists, scheduled collection, cloud deployment and scalability validation are pending.

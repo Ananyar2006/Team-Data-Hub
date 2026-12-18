@@ -411,7 +411,6 @@ def test_processed_record_cannot_claim_another_run(db):
                 },
             )
 
-
 def test_cross_team_watchlist_is_rejected(db):
     organisation_id = _organisation(db)
     team_a = _team(db, organisation_id)
@@ -437,3 +436,61 @@ def test_watchlist_is_allowed_for_a_member_of_the_source_team(db):
     source_id = _source(db, team_id, "stackexchange", "pandas")
 
     _watch(db, user_id, source_id, team_id)
+
+def test_failed_collection_requires_error_type(db):
+    organisation_id = _organisation(db)
+    team_id = _team(db, organisation_id)
+    source_id = _source(db, team_id, "github", "pytorch")
+
+    run_id = _run(
+        db, source_id, team_id, status="failed"
+    )
+
+    with pytest.raises(IntegrityError):
+        db.execute(
+            text("""
+                UPDATE collection_runs
+                SET error_type = NULL
+                WHERE id = :id
+            """),
+            {"id": run_id}
+        )
+
+
+def test_processed_record_requires_summary(db):
+    organisation_id = _organisation(db)
+    team_id = _team(db, organisation_id)
+    source_id = _source(db, team_id, "github", "pytorch")
+
+    run_id = _run(db, source_id, team_id)
+
+    raw_id = _raw(
+        db, run_id, source_id, team_id, "1001"
+    )
+
+    with pytest.raises(IntegrityError):
+        db.execute(
+            text("""
+                INSERT INTO processed_records (
+                    raw_record_id,
+                    collection_run_id,
+                    team_id,
+                    status,
+                    processed_at,
+                    summary
+                )
+                VALUES (
+                    :raw_id,
+                    :run_id,
+                    :team_id,
+                    'processed',
+                    now(),
+                    NULL
+                )
+            """),
+            {
+                "raw_id": raw_id,
+                "run_id": run_id,
+                "team_id": team_id
+            }
+        )

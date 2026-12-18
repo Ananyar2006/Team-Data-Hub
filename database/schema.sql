@@ -330,6 +330,7 @@ BEGIN
         $sql$CHECK (
             (
                 status = 'failed'
+                AND error_type IS NOT NULL
                 AND error_type ~ '^[A-Za-z_][A-Za-z0-9_]{0,99}$'
             )
             OR (status <> 'failed' AND error_type IS NULL)
@@ -405,7 +406,11 @@ BEGIN
     PERFORM pg_temp.add_constraint(
         'processed_records',
         'processed_records_summary_check',
-        $sql$CHECK (summary IS NULL OR jsonb_typeof(summary) = 'object')$sql$
+        $sql$CHECK (
+            (summary IS NULL OR jsonb_typeof(summary) = 'object')
+            AND
+            (status <> 'processed' OR summary IS NOT NULL)
+        )$sql$
     );
     PERFORM pg_temp.add_constraint(
         'processed_records',
